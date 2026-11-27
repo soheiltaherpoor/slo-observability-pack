@@ -1,0 +1,29 @@
+# Example SLO spec. Every SLO needs a name, a service label, an objective and
+# one way to compute the error ratio. $WINDOW is replaced with each window
+# (5m, 1h, 30d, ...), so write every range selector as [$WINDOW].
+slos:
+  # Availability from HAProxy's built-in Prometheus endpoint: 5xx over all responses.
+  - name: web-availability
+    service: web
+    objective: 0.999
+    description: Share of HTTP responses from the web backend that are not 5xx.
+    runbook_url: https://github.com/soheiltaherpoor/it-ops-playbooks/blob/main/runbooks/service-down-triage.md
+    errors: 'sum(rate(haproxy_backend_http_responses_total{proxy="web",code="5xx"}[$WINDOW]))'
+    total: 'sum(rate(haproxy_backend_http_responses_total{proxy="web"}[$WINDOW]))'
+
+  # Latency from an application histogram: requests slower than 500 ms are errors.
+  - name: api-latency
+    service: api
+    objective: 0.99
+    description: Share of API requests that finish within 500 ms.
+    errors: >-
+      sum(rate(http_request_duration_seconds_count{job="api"}[$WINDOW]))
+      - sum(rate(http_request_duration_seconds_bucket{job="api",le="0.5"}[$WINDOW]))
+    total: 'sum(rate(http_request_duration_seconds_count{job="api"}[$WINDOW]))'
+
+  # Availability from blackbox probes: the failed share of probes is the error ratio.
+  - name: site-probe
+    service: site
+    objective: 0.995
+    description: Share of blackbox probes of the public site that succeed.
+    error_ratio: '1 - avg(avg_over_time(probe_success{job="blackbox-http",instance="https://example.com/"}[$WINDOW]))'

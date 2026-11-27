@@ -1,0 +1,137 @@
+# Unit tests for the generated burn-rate rules. Run with: make promtool
+# Traffic is one sample per minute: 600 good requests a minute (10 per second)
+# plus the error counter that each scenario varies.
+rule_files:
+  - generated/slo.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a sustained outage pages on the fast and the slow window
+    interval: 1m
+    input_series:
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="2xx"}'
+        values: '0+600x300'
+      # Clean for three hours, then 12 errors a minute (about 2%) for two hours.
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="5xx"}'
+        values: '0+0x180 12+12x119'
+    alert_rule_test:
+      - eval_time: 300m
+        alertname: SLOBurnPageFast
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: web-availability
+              service: web
+            exp_annotations:
+              summary: "SLO web-availability: burning error budget 14.4x too fast (1h/5m windows)"
+              description: "Error ratio over 1h and 5m is above 14.4x the rate the 99.9% objective allows for service web."
+      - eval_time: 300m
+        alertname: SLOBurnPageSlow
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: web-availability
+              service: web
+            exp_annotations:
+              summary: "SLO web-availability: burning error budget 6x too fast (6h/30m windows)"
+              description: "Error ratio over 6h and 30m is above 6x the rate the 99.9% objective allows for service web."
+
+  - name: the short window stops the fast page once the errors have stopped
+    interval: 1m
+    input_series:
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="2xx"}'
+        values: '0+600x300'
+      # 45 minutes of 50% errors (minutes 236 to 280), clean before and after.
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="5xx"}'
+        values: '0+0x235 600+600x44 27000+0x19'
+    alert_rule_test:
+      # During the outage both windows are over the line.
+      - eval_time: 270m
+        alertname: SLOBurnPageFast
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: web-availability
+              service: web
+            exp_annotations:
+              summary: "SLO web-availability: burning error budget 14.4x too fast (1h/5m windows)"
+              description: "Error ratio over 1h and 5m is above 14.4x the rate the 99.9% objective allows for service web."
+      # Ten minutes after it ended the 1h window still looks bad, but the 5m window is clean.
+      - eval_time: 290m
+        alertname: SLOBurnPageFast
+        exp_alerts: []
+      # The slower alert keeps firing: its 30m window still contains the outage.
+      - eval_time: 290m
+        alertname: SLOBurnPageSlow
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: web-availability
+              service: web
+            exp_annotations:
+              summary: "SLO web-availability: burning error budget 6x too fast (6h/30m windows)"
+              description: "Error ratio over 6h and 30m is above 6x the rate the 99.9% objective allows for service web."
+
+  - name: a slow leak opens tickets but does not page
+    interval: 1m
+    input_series:
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="2xx"}'
+        values: '0+600x1800'
+      # 3 errors against 600 good requests a minute: about 0.5%, a burn rate near 5.
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="5xx"}'
+        values: '0+3x1800'
+    alert_rule_test:
+      - eval_time: 1800m
+        alertname: SLOBurnPageFast
+        exp_alerts: []
+      - eval_time: 1800m
+        alertname: SLOBurnPageSlow
+        exp_alerts: []
+      - eval_time: 1800m
+        alertname: SLOBurnTicketFast
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              slo: web-availability
+              service: web
+            exp_annotations:
+              summary: "SLO web-availability: burning error budget 3x too fast (1d/2h windows)"
+              description: "Error ratio over 1d and 2h is above 3x the rate the 99.9% objective allows for service web."
+      - eval_time: 1800m
+        alertname: SLOBurnTicketSlow
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              slo: web-availability
+              service: web
+            exp_annotations:
+              summary: "SLO web-availability: burning error budget 1x too fast (3d/6h windows)"
+              description: "Error ratio over 3d and 6h is above 1x the rate the 99.9% objective allows for service web."
+
+  - name: healthy traffic raises nothing and leaves the whole budget
+    interval: 1m
+    input_series:
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="2xx"}'
+        values: '0+600x1800'
+      - series: 'haproxy_backend_http_responses_total{proxy="web",code="5xx"}'
+        values: '0+0x1800'
+    alert_rule_test:
+      - eval_time: 1800m
+        alertname: SLOBurnPageFast
+        exp_alerts: []
+      - eval_time: 1800m
+        alertname: SLOBurnPageSlow
+        exp_alerts: []
+      - eval_time: 1800m
+        alertname: SLOBurnTicketFast
+        exp_alerts: []
+      - eval_time: 1800m
+        alertname: SLOBurnTicketSlow
+        exp_alerts: []
+    promql_expr_test:
+      - expr: slo:error_budget_remaining:ratio
+        eval_time: 1800m
+        exp_samples:
+          - labels: 'slo:error_budget_remaining:ratio{slo="web-availability", service="web"}'
+            value: 1

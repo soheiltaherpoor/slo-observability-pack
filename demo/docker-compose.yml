@@ -1,0 +1,68 @@
+# Local demo: fake traffic -> Prometheus (compressed-window SLO rules) -> Alertmanager
+# -> a webhook sink that prints alerts, with Grafana on top. Every port is bound
+# to 127.0.0.1. Grafana runs with anonymous admin access: do not expose it.
+name: slo-demo
+
+services:
+  fakeapp:
+    image: python:3.12-slim
+    command: ["python", "-u", "/app/fakeapp.py", "--port", "8081"]
+    volumes:
+      - ./fakeapp.py:/app/fakeapp.py:ro
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  webhook-sink:
+    image: python:3.12-slim
+    command: ["python", "-u", "/app/webhook_sink.py", "--port", "9099"]
+    volumes:
+      - ./webhook_sink.py:/app/webhook_sink.py:ro
+    ports:
+      - "127.0.0.1:9099:9099"
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ../prometheus/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+    depends_on:
+      - webhook-sink
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=2h"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules/slo.rules.yml:/etc/prometheus/rules/slo.rules.yml:ro
+      - ../rules/probes.rules.yml:/etc/prometheus/rules/probes.rules.yml:ro
+      - ../rules/haproxy.rules.yml:/etc/prometheus/rules/haproxy.rules.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - fakeapp
+      - blackbox
+      - alertmanager
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus

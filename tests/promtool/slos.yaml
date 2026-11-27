@@ -1,0 +1,8 @@
+# The one SLO that tests/promtool/slo.test.yml exercises. Kept apart from
+# slo/slos.yaml so editing your own SLOs never breaks the rule tests.
+slos:
+  - name: web-availability
+    service: web
+    objective: 0.999
+    errors: 'sum(rate(haproxy_backend_http_responses_total{proxy="web",code="5xx"}[$WINDOW]))'
+    total: 'sum(rate(haproxy_backend_http_responses_total{proxy="web"}[$WINDOW]))'

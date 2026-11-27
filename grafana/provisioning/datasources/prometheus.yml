@@ -1,0 +1,12 @@
+apiVersion: 1
+
+# The dashboards expect a Prometheus data source with the UID "prometheus".
+# The URL below matches the demo stack; change it for a real installation.
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

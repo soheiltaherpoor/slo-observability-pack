@@ -1,0 +1,44 @@
+# Host alerts on node_exporter metrics.
+groups:
+  - name: node
+    rules:
+      - alert: NodeDown
+        expr: up{job="node"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Node {{ $labels.instance }} is down"
+          description: "Prometheus has not been able to scrape node_exporter on {{ $labels.instance }} for 2 minutes."
+
+      - alert: DiskSpaceLow
+        expr: >-
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 0.10
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Less than 10% free on {{ $labels.mountpoint }} at {{ $labels.instance }}"
+          description: "Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }} has had under 10% space available for 5 minutes."
+
+      - alert: DiskWillFillIn24Hours
+        expr: >-
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}[6h], 24 * 3600) < 0
+          and node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+          / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 0.4
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "{{ $labels.mountpoint }} at {{ $labels.instance }} is on course to fill within 24 hours"
+          description: "Based on the last 6 hours, filesystem {{ $labels.mountpoint }} on {{ $labels.instance }} runs out of space within 24 hours."
+
+      - alert: MemoryAvailableLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Less than 10% memory available on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} has had under 10% of its memory available for 10 minutes."

@@ -1,0 +1,22 @@
+# Alerts on mysqld_exporter metrics. Replication and Galera checks are left out
+# on purpose: metric names differ between MySQL, MariaDB and Percona versions.
+groups:
+  - name: mysql
+    rules:
+      - alert: MySQLDown
+        expr: mysql_up == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "MySQL on {{ $labels.instance }} is down"
+          description: "mysqld_exporter on {{ $labels.instance }} cannot reach the database server."
+
+      - alert: MySQLConnectionsHigh
+        expr: mysql_global_status_threads_connected / mysql_global_variables_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "MySQL on {{ $labels.instance }} is using over 80% of max_connections"
+          description: "Open connections on {{ $labels.instance }} have been above 80% of max_connections for 5 minutes."

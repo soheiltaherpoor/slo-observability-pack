@@ -1,0 +1,133 @@
+# Unit tests for the hand-written rules (probes, HAProxy, node, MySQL).
+rule_files:
+  - ../../rules/probes.rules.yml
+  - ../../rules/haproxy.rules.yml
+  - ../../rules/node.rules.yml
+  - ../../rules/mysql.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a failing probe pages only after three minutes
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-http",instance="https://example.com/"}'
+        values: '1+0x5 0+0x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ProbeFailed
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ProbeFailed
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: blackbox-http
+              instance: "https://example.com/"
+            exp_annotations:
+              summary: "Probe failed for https://example.com/"
+              description: "The blackbox probe for https://example.com/ has failed for 3 minutes."
+
+  - name: a certificate with ten days left opens a ticket, not a page
+    interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-http",instance="https://example.com/"}'
+        values: '864000+0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TLSCertExpiresIn14Days
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              job: blackbox-http
+              instance: "https://example.com/"
+            exp_annotations:
+              summary: "Certificate at https://example.com/ expires within 14 days"
+              description: "The certificate served at https://example.com/ expires in less than 14 days. Renew it before it reaches 3 days."
+      - eval_time: 5m
+        alertname: TLSCertExpiresIn3Days
+        exp_alerts: []
+
+  - name: a certificate with two days left pages and the ticket stands down
+    interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-http",instance="https://example.com/"}'
+        values: '172800+0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TLSCertExpiresIn3Days
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: blackbox-http
+              instance: "https://example.com/"
+            exp_annotations:
+              summary: "Certificate at https://example.com/ expires within 3 days"
+              description: "The certificate served at https://example.com/ expires in less than 3 days, or has already expired."
+      - eval_time: 5m
+        alertname: TLSCertExpiresIn14Days
+        exp_alerts: []
+
+  - name: a probe without TLS never looks like an expired certificate
+    interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-http",instance="http://example.com/"}'
+        values: '0+0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TLSCertExpiresIn3Days
+        exp_alerts: []
+
+  - name: a backend with no healthy server pages after a minute
+    interval: 1m
+    input_series:
+      - series: 'haproxy_backend_up{job="haproxy",instance="192.0.2.10:8404",proxy="web"}'
+        values: '1+0x2 0+0x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: HAProxyBackendDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: haproxy
+              instance: "192.0.2.10:8404"
+              proxy: web
+            exp_annotations:
+              summary: "HAProxy backend web is down"
+              description: "HAProxy reports backend web on 192.0.2.10:8404 as down: no healthy server is left."
+
+  - name: connection use above 80 percent opens a ticket
+    interval: 1m
+    input_series:
+      - series: 'mysql_global_status_threads_connected{job="mysql",instance="192.0.2.12:9104"}'
+        values: '90+0x20'
+      - series: 'mysql_global_variables_max_connections{job="mysql",instance="192.0.2.12:9104"}'
+        values: '100+0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MySQLConnectionsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              job: mysql
+              instance: "192.0.2.12:9104"
+            exp_annotations:
+              summary: "MySQL on 192.0.2.12:9104 is using over 80% of max_connections"
+              description: "Open connections on 192.0.2.12:9104 have been above 80% of max_connections for 5 minutes."
+
+  - name: an unreachable node exporter pages after two minutes
+    interval: 1m
+    input_series:
+      - series: 'up{job="node",instance="192.0.2.11:9100"}'
+        values: '1+0x3 0+0x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NodeDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: node
+              instance: "192.0.2.11:9100"
+            exp_annotations:
+              summary: "Node 192.0.2.11:9100 is down"
+              description: "Prometheus has not been able to scrape node_exporter on 192.0.2.11:9100 for 2 minutes."

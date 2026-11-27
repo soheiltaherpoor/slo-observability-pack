@@ -1,0 +1,22 @@
+# Alerts on HAProxy's built-in Prometheus endpoint (HAProxy 2.0 or newer).
+# Request errors and latency are covered by the SLO rules, not here.
+groups:
+  - name: haproxy
+    rules:
+      - alert: HAProxyBackendDown
+        expr: haproxy_backend_up == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "HAProxy backend {{ $labels.proxy }} is down"
+          description: "HAProxy reports backend {{ $labels.proxy }} on {{ $labels.instance }} as down: no healthy server is left."
+
+      - alert: HAProxyQueueBuildup
+        expr: haproxy_backend_current_queue > 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Requests are queueing on HAProxy backend {{ $labels.proxy }}"
+          description: "Backend {{ $labels.proxy }} on {{ $labels.instance }} has had queued requests for 5 minutes: its servers are saturated or maxconn is too low."

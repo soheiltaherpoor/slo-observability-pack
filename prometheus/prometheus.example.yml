@@ -1,0 +1,49 @@
+# Example Prometheus configuration. Addresses use the documentation range
+# 192.0.2.0/24; replace them with your own.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+# Paths are relative to this file. Copy the rules next to your own config or
+# adjust the globs.
+rule_files:
+  - ../rules/*.rules.yml
+  - ../rules/generated/*.rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager.example.internal:9093"]
+
+scrape_configs:
+  # HAProxy's built-in endpoint, enabled in haproxy.cfg with:
+  #   frontend prometheus
+  #     bind 192.0.2.10:8404
+  #     http-request use-service prometheus-exporter if { path /metrics }
+  - job_name: haproxy
+    static_configs:
+      - targets: ["192.0.2.10:8404"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["192.0.2.11:9100"]
+
+  - job_name: mysql
+    static_configs:
+      - targets: ["192.0.2.12:9104"]
+
+  # Blackbox exporter, probing public URLs. The address of the exporter itself
+  # is the last relabel rule.
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["https://example.com/"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 192.0.2.13:9115

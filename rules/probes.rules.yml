@@ -1,0 +1,36 @@
+# Blackbox exporter alerts. Severity is "page" or "ticket", the two values that
+# prometheus/alertmanager.example.yml routes on.
+groups:
+  - name: probes
+    rules:
+      - alert: ProbeFailed
+        expr: probe_success == 0
+        for: 3m
+        labels:
+          severity: page
+        annotations:
+          summary: "Probe failed for {{ $labels.instance }}"
+          description: "The blackbox probe for {{ $labels.instance }} has failed for 3 minutes."
+
+      # probe_ssl_earliest_cert_expiry is 0 or absent for plain HTTP and failed
+      # probes, so the "> 0" guard keeps those from looking like expired certificates.
+      - alert: TLSCertExpiresIn14Days
+        expr: >-
+          probe_ssl_earliest_cert_expiry > 0
+          and probe_ssl_earliest_cert_expiry - time() < 14 * 86400
+          and probe_ssl_earliest_cert_expiry - time() >= 3 * 86400
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Certificate at {{ $labels.instance }} expires within 14 days"
+          description: "The certificate served at {{ $labels.instance }} expires in less than 14 days. Renew it before it reaches 3 days."
+
+      - alert: TLSCertExpiresIn3Days
+        expr: >-
+          probe_ssl_earliest_cert_expiry > 0
+          and probe_ssl_earliest_cert_expiry - time() < 3 * 86400
+        labels:
+          severity: page
+        annotations:
+          summary: "Certificate at {{ $labels.instance }} expires within 3 days"
+          description: "The certificate served at {{ $labels.instance }} expires in less than 3 days, or has already expired."

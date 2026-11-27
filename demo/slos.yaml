@@ -1,0 +1,24 @@
+# SLOs for the demo stack. Same shapes as slo/slos.yaml, pointed at the metrics
+# that demo/fakeapp.py exposes. Generated with the compressed "demo" profile.
+slos:
+  - name: web-availability
+    service: web
+    objective: 0.999
+    description: Share of HTTP responses from the web backend that are not 5xx.
+    errors: 'sum(rate(haproxy_backend_http_responses_total{proxy="web",code="5xx"}[$WINDOW]))'
+    total: 'sum(rate(haproxy_backend_http_responses_total{proxy="web"}[$WINDOW]))'
+
+  - name: api-latency
+    service: api
+    objective: 0.99
+    description: Share of API requests that finish within 500 ms.
+    errors: >-
+      sum(rate(http_request_duration_seconds_count{job="fakeapp"}[$WINDOW]))
+      - sum(rate(http_request_duration_seconds_bucket{job="fakeapp",le="0.5"}[$WINDOW]))
+    total: 'sum(rate(http_request_duration_seconds_count{job="fakeapp"}[$WINDOW]))'
+
+  - name: healthz-probe
+    service: site
+    objective: 0.995
+    description: Share of blackbox probes of the health endpoint that succeed.
+    error_ratio: '1 - avg(avg_over_time(probe_success{job="blackbox-http"}[$WINDOW]))'

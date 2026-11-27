@@ -1,0 +1,32 @@
+# Routing for the two severities the rules use: "page" and "ticket".
+# Replace the URLs with your pager or chat bridge (for example alert-chatops-bridge).
+route:
+  receiver: tickets
+  group_by: [alertname, slo, service]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - 'severity="page"'
+      receiver: pager
+      repeat_interval: 1h
+
+receivers:
+  - name: pager
+    webhook_configs:
+      - url: http://alerts.example.internal:8080/webhook/page
+  - name: tickets
+    webhook_configs:
+      - url: http://alerts.example.internal:8080/webhook/ticket
+
+# While an SLO is paging, its slower ticket alerts add nothing. Both sides are
+# limited to the SLOBurn* alerts so unrelated alerts are never silenced.
+inhibit_rules:
+  - source_matchers:
+      - 'severity="page"'
+      - 'alertname=~"SLOBurn.*"'
+    target_matchers:
+      - 'severity="ticket"'
+      - 'alertname=~"SLOBurn.*"'
+    equal: [slo]
